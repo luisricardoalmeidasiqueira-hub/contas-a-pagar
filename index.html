@@ -28,6 +28,9 @@ label.ck{color:var(--tx)}.ck input{width:auto;margin-right:8px}
 .top{display:flex;justify-content:space-between;gap:8px;font-weight:600}
 #bola{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;background:var(--ru)}
 #trava:not([hidden]){position:fixed;inset:0;background:var(--bg);display:flex;flex-direction:column;justify-content:center;gap:10px;padding:24px;text-align:center;z-index:9}
+.senha{display:flex;gap:6px}.senha button{width:56px;flex:none}
+input[type=password]::-ms-reveal{display:none}
+footer{text-align:center;margin-top:24px}
 </style>
 </head>
 <body>
@@ -39,11 +42,13 @@ label.ck{color:var(--tx)}.ck input{width:auto;margin-right:8px}
 </div>
 <main>
 <h1>Contas a Pagar</h1>
+<div class="mu">Versão <span class="ver"></span></div>
 <div class="mu" role="status"><span id="bola"></span><span id="estado">Desconectado</span></div>
 <div id="aviso" class="al"></div>
 <div id="login" class="box" hidden>
 <label>E-mail<input id="email" type="email" autocomplete="email"></label>
-<label>Senha (mínimo 6 caracteres)<input id="senha" type="password" autocomplete="current-password"></label>
+<label for="senha">Senha (mínimo 6 caracteres)</label>
+<div class="senha"><input id="senha" type="password" autocomplete="current-password" aria-label="Senha"><button type="button" id="olho" class="sec" aria-label="Mostrar senha">🔒</button></div>
 <button id="entrar">Entrar</button>
 <button id="criar" class="sec">Criar meu acesso</button>
 <button id="esqueci" class="sec">Esqueci a senha</button>
@@ -84,6 +89,12 @@ label.ck{color:var(--tx)}.ck input{width:auto;margin-right:8px}
 <div id="stbio" class="mu"></div>
 <button id="sair" class="sec" hidden>Sair</button>
 </div>
+<footer class="mu">
+<button id="instalar" class="sec">Instalar o aplicativo</button>
+<button id="compartilhar" class="sec">Compartilhar o aplicativo</button>
+<p id="stapp" role="status"></p>
+<p>Desenvolvido por Luís Ricardo de Almeida Siqueira<br>© 2026 Luís Ricardo de Almeida Siqueira — Todos os direitos reservados.<br>Versão <span class="ver"></span></p>
+</footer>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -309,6 +320,31 @@ document.addEventListener('visibilitychange',()=>{
 });
 rotulo();
 $('email').value=ler('email');
+
+const VERSAO='1.0';
+document.querySelectorAll('.ver').forEach(x=>x.textContent=VERSAO);
+$('olho').onclick=()=>{
+ const ver=$('senha').type=='password';
+ $('senha').type=ver?'text':'password';
+ $('olho').textContent=ver?'🔓':'🔒';
+ $('olho').setAttribute('aria-label',ver?'Esconder senha':'Mostrar senha');
+};
+let convite=null;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();convite=e});
+if(matchMedia('(display-mode: standalone)').matches||navigator.standalone)$('instalar').hidden=true;
+$('instalar').onclick=async()=>{
+ if(convite){convite.prompt();await convite.userChoice;convite=null;return}
+ const ios=/iphone|ipad|ipod/i.test(navigator.userAgent)||(/mac/i.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
+ $('stapp').textContent=ios?'No Safari, toque em Compartilhar e depois em "Adicionar à Tela de Início".':'No Chrome, toque nos três pontinhos e depois em "Adicionar à tela inicial" ou "Instalar app".';
+};
+addEventListener('appinstalled',()=>{$('instalar').hidden=true;$('stapp').textContent='Aplicativo instalado.'});
+$('compartilhar').onclick=async()=>{
+ const url=location.origin+location.pathname;
+ try{
+  if(navigator.share)await navigator.share({title:'Contas a Pagar',url});
+  else{await navigator.clipboard.writeText(url);$('stapp').textContent='Link copiado.'}
+ }catch(e){if(e.name!='AbortError')$('stapp').textContent='Copie o link: '+url}
+};
 
 function iniciar(){
  if(!nuvem){$('app').hidden=false;$('aviso').textContent='Modo sem nuvem: falta colar o firebaseConfig.';return}
