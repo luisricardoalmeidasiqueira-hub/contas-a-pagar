@@ -62,6 +62,7 @@ footer{text-align:center;margin-top:24px}
 <div id="saldo"></div>
 <div id="tot" class="mu"></div>
 <div id="ciclos" class="mu"></div>
+<div id="assin" class="mu"></div>
 </div>
 <div id="avisos"></div>
 <div id="plano"></div>
@@ -76,9 +77,10 @@ footer{text-align:center;margin-top:24px}
 <label>Nome da conta<input id="nome"></label>
 <label>Valor (R$)<input id="valor" inputmode="decimal"></label>
 <label>Vencimento<input id="venc" type="date"></label>
-<label>Tipo<select id="tipo"><option value="Moradia">🏠 Moradia</option><option value="Água">💧 Água</option><option value="Luz">💡 Luz</option><option value="Gás">🔥 Gás</option><option value="Alimentação">🛒 Alimentação</option><option value="Internet / Telefone">📶 Internet / Telefone</option><option value="Clube / Lazer">🎾 Clube / Lazer</option><option value="Financiamento / Empréstimo">🏦 Financiamento / Empréstimo</option><option value="Cartão de crédito">💳 Cartão de crédito</option><option value="Viagens">✈️ Viagens</option><option value="Outros">📌 Outros</option></select></label>
+<label>Tipo<select id="tipo"><option value="Moradia">🏠 Moradia</option><option value="Água">💧 Água</option><option value="Luz">💡 Luz</option><option value="Gás">🔥 Gás</option><option value="Alimentação">🛒 Alimentação</option><option value="Internet / Telefone">📶 Internet / Telefone</option><option value="Clube / Lazer">🎾 Clube / Lazer</option><option value="iCloud">☁️ iCloud</option><option value="YouTube">▶️ YouTube</option><option value="PSN">🎮 PSN</option><option value="Assinaturas">📺 Assinaturas</option><option value="Financiamento / Empréstimo">🏦 Financiamento / Empréstimo</option><option value="Cartão de crédito">💳 Cartão de crédito</option><option value="Viagens">✈️ Viagens</option><option value="Outros">📌 Outros</option></select></label>
 <label class="ck"><input type="checkbox" id="deb">Débito automático</label>
 <label class="ck"><input type="checkbox" id="rep">Repete todo mês</label>
+<label class="ck"><input type="checkbox" id="nocartao">Já está na fatura do cartão (não soma de novo)</label>
 <label>Este valor vale até (opcional)<input id="ate" type="month"></label>
 <button id="salvar">Salvar conta</button>
 </div>
@@ -211,7 +213,7 @@ mostraChave();
 async function lerIA(f){
  const b64=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result.split(',')[1]);r.onerror=no;r.readAsDataURL(f)});
  const tipos=[...$('tipo').options].map(o=>o.value);
- const pedido=`Leia este boleto ou conta brasileira. Responda só um JSON: {"nome":"empresa ou descrição curta","valor":0.00,"vencimento":"AAAA-MM-DD","linha":"linha digitável, só números","tipo":"um de: ${tipos.join('; ')}","debito":true se disser que está em débito automático}. Use null no que não estiver legível. Não invente.`;
+ const pedido=`Leia este boleto, conta brasileira ou tela de compra no cartão. Em compra no cartão, vencimento é a data da compra. APPLE.COM/BILL de 19,90 é iCloud; cobrança do YouTube ou Google YouTube é YouTube; PlayStation é PSN; use esses nomes e tipos. Responda só um JSON: {"nome":"empresa ou descrição curta","valor":0.00,"vencimento":"AAAA-MM-DD","linha":"linha digitável, só números","tipo":"um de: ${tipos.join('; ')}","debito":true se disser que está em débito automático,"cartao":true só se for uma compra ou assinatura já cobrada no cartão de crédito (fatura de cartão é false)}. Use null no que não estiver legível. Não invente.`;
  let erro;
  for(const m of ['gemini-3.5-flash-lite','gemini-3.8-flash']){
   const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':chaveIA()},body:JSON.stringify({contents:[{parts:[{inline_data:{mime_type:f.type,data:b64}},{text:pedido}]}],generationConfig:{responseMimeType:'application/json'}})});
@@ -226,7 +228,7 @@ $('camera').onclick=()=>$('cam').click();
 $('foto').onchange=$('cam').onchange=async e=>{
  const f=e.target.files[0];if(!f)return;
  e.target.value='';
- if(!edit){['nome','valor','venc','linha','ate'].forEach(k=>$(k).value='');$('deb').checked=false}
+ if(!edit){['nome','valor','venc','linha','ate'].forEach(k=>$(k).value='');$('deb').checked=$('nocartao').checked=false}
  $('st').textContent='Lendo, aguarde...';
  const barras=await lerBarras(f);
  if(barras)usarBarras(barras);
@@ -244,6 +246,7 @@ $('foto').onchange=$('cam').onchange=async e=>{
    if(j.nome)$('nome').value=j.nome;
    if([...$('tipo').options].some(o=>o.value==j.tipo))$('tipo').value=j.tipo;
    $('deb').checked=j.debito===true;
+   $('nocartao').checked=j.cartao===true;
    if(barras){usarBarras(barras);difere=false}
    $('st').textContent=difere?'Atenção: o valor lido é diferente do valor da linha digitável. Confira no boleto.':'Leitura por IA feita. Confira antes de salvar.';
    return;
@@ -255,12 +258,12 @@ $('foto').onchange=$('cam').onchange=async e=>{
 };
 
 $('salvar').onclick=()=>{
- const c={id:edit||Date.now(),nome:$('nome').value.trim(),valor:num($('valor').value),venc:$('venc').value,tipo:$('tipo').value,deb:$('deb').checked,rep:$('rep').checked,ate:$('ate').value,pago:false};
+ const c={id:edit||Date.now(),nome:$('nome').value.trim(),valor:num($('valor').value),venc:$('venc').value,tipo:$('tipo').value,deb:$('deb').checked,rep:$('rep').checked,nocartao:$('nocartao').checked,ate:$('ate').value,pago:false};
  if(!c.nome||!c.valor||!c.venc)return alert('Preencha nome, valor e vencimento.');
  const i=d.contas.findIndex(x=>x.id==c.id);
  if(i<0)d.contas.push(c);else{for(const k of ['pago','gerou','pagoEm','auto','dia'])c[k]=d.contas[i][k];d.contas[i]=c}
  edit=null;['nome','valor','venc','linha','ate'].forEach(k=>$(k).value='');
- $('deb').checked=$('rep').checked=false;$('st').textContent='';$('salvar').textContent='Salvar conta';
+ $('deb').checked=$('rep').checked=$('nocartao').checked=false;$('st').textContent='';$('salvar').textContent='Salvar conta';
  save();draw();
 };
 
@@ -281,7 +284,7 @@ function agir(a,id){
  if(a=='del'){if(!confirm('Apagar '+c.nome+'?'))return;d.contas=d.contas.filter(x=>x!=c)}
  if(a=='ed'){
   edit=c.id;['nome','venc','tipo'].forEach(k=>$(k).value=c[k]);
-  $('valor').value=c.valor.toFixed(2).replace('.',',');$('deb').checked=c.deb;$('rep').checked=c.rep;
+  $('valor').value=c.valor.toFixed(2).replace('.',',');$('deb').checked=c.deb;$('rep').checked=c.rep;$('nocartao').checked=!!c.nocartao;
   $('salvar').textContent='Salvar alteração';
   let ate=c.ate||'';
   if(c.conferir){const [y,m]=c.venc.split('-').map(Number);ate=iso(new Date(y,m+4,1)).slice(0,7)}
@@ -295,7 +298,7 @@ function agir(a,id){
  save();draw();
 }
 
-const icone={'Moradia':'🏠','Água':'💧','Luz':'💡','Gás':'🔥','Alimentação':'🛒','Internet / Telefone':'📶','Clube / Lazer':'🎾','Financiamento / Empréstimo':'🏦','Cartão de crédito':'💳','Viagens':'✈️','Outros':'📌','Água / Luz / Gás':'💡'};
+const icone={'iCloud':'☁️','YouTube':'▶️','PSN':'🎮','Assinaturas':'📺','Moradia':'🏠','Água':'💧','Luz':'💡','Gás':'🔥','Alimentação':'🛒','Internet / Telefone':'📶','Clube / Lazer':'🎾','Financiamento / Empréstimo':'🏦','Cartão de crédito':'💳','Viagens':'✈️','Outros':'📌','Água / Luz / Gás':'💡'};
 
 // pagamento todo dia 25: cada salário cobre do dia 25 ao dia 24 do mês seguinte
 const DIA=25;
@@ -308,21 +311,24 @@ function draw(){
  const soma=l=>l.reduce((s,c)=>s+c.valor,0);
  // atrasada de um salário antigo passa para o salário atual
  const de=c=>{const k=ciclo(c.venc);return !c.pago&&k<atual?atual:k};
- const abertos=d.contas.filter(c=>!c.pago).map(de).sort();
+ const somam=d.contas.filter(c=>!c.nocartao);
+ const abertos=somam.filter(c=>!c.pago).map(de).sort();
  const alvo=abertos[0]||atual;
- const doCiclo=k=>d.contas.filter(c=>de(c)==k);
+ const doCiclo=k=>somam.filter(c=>de(c)==k);
  const ab=doCiclo(alvo).filter(c=>!c.pago),pagas=doCiclo(alvo).filter(c=>c.pago);
  const livre=d.sal-soma(pagas),sobra=livre-soma(ab);
+ const assin=soma(d.contas.filter(c=>c.nocartao));
+ $('assin').textContent=assin?`Assinaturas na fatura do cartão: ${R(assin)} por mês (já dentro da fatura)`:'';
  $('rot').textContent=`Sobra do salário de ${curta(alvo)} (contas até ${curta(fim(alvo))})`;
  $('ciclos').innerHTML=[...new Set(abertos)].slice(1).map(k=>{const t=soma(doCiclo(k)),r=d.sal-t;return `<div style="margin-top:8px">Salário de ${curta(k)}: contas ${R(t)}, <b class="${r<0?'ru':'ok'}">sobra ${R(r)}</b></div>`}).join('');
  $('saldo').textContent=R(sobra);$('saldo').className=sobra<0?'ru':'ok';
  $('tot').textContent=`Em aberto: ${R(soma(ab))} | Pago: ${R(soma(pagas))} | Cartão: ${R(soma(ab.filter(c=>c.tipo=='Cartão de crédito')))}`;
 
- $('avisos').innerHTML=d.contas.filter(c=>!c.pago&&dias(c.venc)<=5).map(c=>`<div class="box ${dias(c.venc)<0?'ru':'al'}">${quando(dias(c.venc))}: ${esc(c.nome)}, ${R(c.valor)}${c.deb?' (débito automático: confira o saldo e o extrato)':''}</div>`).join('');
+ $('avisos').innerHTML=d.contas.filter(c=>!c.pago&&!c.nocartao&&dias(c.venc)<=5).map(c=>`<div class="box ${dias(c.venc)<0?'ru':'al'}">${quando(dias(c.venc))}: ${esc(c.nome)}, ${R(c.valor)}${c.deb?' (débito automático: confira o saldo e o extrato)':''}</div>`).join('');
 
  let plano='';
  if(sobra<0){
-  const ordem=['Moradia','Água','Luz','Água / Luz / Gás','Gás','Alimentação','Financiamento / Empréstimo','Cartão de crédito','Internet / Telefone','Clube / Lazer','Outros','Viagens'];
+  const ordem=['Moradia','Água','Luz','Água / Luz / Gás','Gás','Alimentação','Financiamento / Empréstimo','Cartão de crédito','Internet / Telefone','Clube / Lazer','iCloud','YouTube','PSN','Assinaturas','Outros','Viagens'];
   const p=c=>c.deb?-1:ordem.indexOf(c.tipo);
   let resto=Math.max(livre,0),sim=[],nao=[];
   [...ab].sort((a,b)=>p(a)-p(b)||a.venc.localeCompare(b.venc)).forEach(c=>{if(c.valor<=resto){sim.push(c);resto-=c.valor}else nao.push(c)});
@@ -331,7 +337,10 @@ function draw(){
  }
  $('plano').innerHTML=plano;
 
- $('lista').innerHTML=[...d.contas].sort((a,b)=>a.pago-b.pago||a.venc.localeCompare(b.venc)).map(c=>`<div class="box"><div class="top"><span>${icone[c.tipo]||'📌'} ${esc(c.nome)}</span><span>${R(c.valor)}</span></div>
+ const cartao=c=>`<div class="box"><div class="top"><span>${icone[c.tipo]||'📌'} ${esc(c.nome)}</span><span>${R(c.valor)}</span></div>
+ <div class="mu">Todo dia ${+c.venc.slice(8)}, na fatura do cartão</div>
+ <div class="row"><button class="sec" data-a="ed" data-id="${c.id}" aria-label="Editar">✏️</button><button class="sec" data-a="del" data-id="${c.id}" aria-label="Apagar">🗑️</button></div></div>`;
+ $('lista').innerHTML=[...d.contas].sort((a,b)=>a.pago-b.pago||a.venc.localeCompare(b.venc)).map(c=>c.nocartao?cartao(c):`<div class="box"><div class="top"><span>${icone[c.tipo]||'📌'} ${esc(c.nome)}</span><span>${R(c.valor)}</span></div>
  <div class="mu">${br(c.venc)}, ${esc(c.tipo)}${c.deb?', débito automático':''}</div>
  <div class="${c.pago?'ok':dias(c.venc)<0?'ru':'al'}">${c.pago?(c.deb?'Conferido, tudo ok':'Paga'):quando(dias(c.venc))}</div>
  ${c.conferir&&!c.pago?'<div class="al">⚠️ Valor venceu a validade: confira o boleto novo e toque no lápis.</div>':''}
@@ -373,7 +382,7 @@ document.addEventListener('visibilitychange',()=>{
 rotulo();
 $('email').value=ler('email');
 
-const VERSAO='1.4';
+const VERSAO='1.5';
 $('atualizar').onclick=async()=>{
  $('statu').textContent='Procurando versão nova...';
  try{
