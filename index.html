@@ -27,9 +27,16 @@ label.ck{color:var(--tx)}.ck input{width:auto;margin-right:8px}
 .mu{color:var(--mu);font-size:.9rem}.ok{color:var(--ok)}.al{color:var(--al)}.ru{color:var(--ru)}
 .top{display:flex;justify-content:space-between;gap:8px;font-weight:600}
 #bola{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;background:var(--ru)}
+#trava:not([hidden]){position:fixed;inset:0;background:var(--bg);display:flex;flex-direction:column;justify-content:center;gap:10px;padding:24px;text-align:center;z-index:9}
 </style>
 </head>
 <body>
+<div id="trava" hidden>
+<h2>Contas a Pagar</h2>
+<button id="abrir">Desbloquear com Face ID / digital</button>
+<button id="comsenha" class="sec">Entrar com a senha</button>
+<div id="sttrava" class="al"></div>
+</div>
 <main>
 <h1>Contas a Pagar</h1>
 <div class="mu" role="status"><span id="bola"></span><span id="estado">Desconectado</span></div>
@@ -73,6 +80,8 @@ label.ck{color:var(--tx)}.ck input{width:auto;margin-right:8px}
 <button id="gravar">Salvar chave</button>
 <div id="stia" class="mu"></div>
 </div>
+<button id="bio" class="sec"></button>
+<div id="stbio" class="mu"></div>
 <button id="sair" class="sec" hidden>Sair</button>
 </div>
 </main>
@@ -270,6 +279,37 @@ $('sal').value=d.sal?d.sal.toFixed(2).replace('.',','):'';
 $('sal').onchange=e=>{d.sal=num(e.target.value);save();draw()};
 draw();
 
+// trava por Face ID / digital (vale só para este aparelho)
+let liberado=false,saiu=0;
+const ler=k=>{try{return localStorage.getItem(k)||''}catch(e){return ''}};
+const gravar=(k,v)=>{try{v?localStorage.setItem(k,v):localStorage.removeItem(k)}catch(e){}};
+const rnd=n=>crypto.getRandomValues(new Uint8Array(n));
+function travar(sim){$('trava').hidden=!sim;document.querySelector('main').style.visibility=sim?'hidden':''}
+const rotulo=()=>$('bio').textContent=ler('trava')?'Desativar Face ID / digital':'Ativar Face ID / digital';
+$('bio').onclick=async()=>{
+ $('stbio').textContent='';
+ if(ler('trava')){gravar('trava','');return rotulo()}
+ try{
+  const c=await navigator.credentials.create({publicKey:{challenge:rnd(32),rp:{name:'Contas a Pagar'},user:{id:rnd(16),name:ler('email')||'contas',displayName:'Contas a Pagar'},pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required'},timeout:60000}});
+  gravar('trava',btoa(String.fromCharCode(...new Uint8Array(c.rawId))));
+  $('stbio').textContent='Ativado. Na próxima abertura o app pede o desbloqueio.';
+ }catch(e){$('stbio').textContent='Não ativou. Confira se o aparelho tem bloqueio de tela com digital ou rosto.'}
+ rotulo();
+};
+$('abrir').onclick=async()=>{
+ try{
+  const id=Uint8Array.from(atob(ler('trava')),x=>x.charCodeAt(0));
+  await navigator.credentials.get({publicKey:{challenge:rnd(32),allowCredentials:[{type:'public-key',id}],userVerification:'required',timeout:60000}});
+  liberado=true;$('sttrava').textContent='';travar(false);
+ }catch(e){$('sttrava').textContent='Não reconheceu. Tente de novo ou use a senha.'}
+};
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden)saiu=Date.now();
+ else if(ler('trava')&&!$('sair').hidden&&Date.now()-saiu>60000){liberado=false;travar(true)}
+});
+rotulo();
+$('email').value=ler('email');
+
 function iniciar(){
  if(!nuvem){$('app').hidden=false;$('aviso').textContent='Modo sem nuvem: falta colar o firebaseConfig.';return}
  if(!window.firebase){$('aviso').textContent='Sem conexão com o Firebase. Verifique a internet e recarregue.';return}
@@ -277,16 +317,18 @@ function iniciar(){
  const auth=firebase.auth(),db=firebase.firestore();
  db.enablePersistence().catch(()=>{});
  const erro=e=>$('aviso').textContent='Não deu certo. Confira e-mail e senha. ('+e.code+')';
- $('entrar').onclick=()=>auth.signInWithEmailAndPassword($('email').value.trim(),$('senha').value).catch(erro);
- $('criar').onclick=()=>auth.createUserWithEmailAndPassword($('email').value.trim(),$('senha').value).catch(erro);
+ $('entrar').onclick=()=>(liberado=true)&&auth.signInWithEmailAndPassword($('email').value.trim(),$('senha').value).catch(erro);
+ $('criar').onclick=()=>(liberado=true)&&auth.createUserWithEmailAndPassword($('email').value.trim(),$('senha').value).catch(erro);
  $('esqueci').onclick=()=>auth.sendPasswordResetEmail($('email').value.trim()).then(()=>$('aviso').textContent='Se o e-mail tiver cadastro, você receberá um link.').catch(erro);
- $('sair').onclick=()=>auth.signOut();
+ $('sair').onclick=$('comsenha').onclick=()=>{liberado=false;auth.signOut()};
  auth.onAuthStateChanged(u=>{
   if(parar)parar();
   parar=ref=meta=null;erroNuvem=false;luz();edit=null;d={sal:0,contas:[]};draw();
   $('login').hidden=!!u;$('app').hidden=true;$('sair').hidden=!u;
   $('aviso').textContent=u?'Carregando suas contas...':'';
-  if(!u)return;
+  if(!u){travar(false);return}
+  gravar('email',u.email);$('email').value=u.email;$('senha').value='';
+  travar(!!ler('trava')&&!liberado);
   const doc=db.collection('minhasContas').doc(u.uid);
   parar=doc.onSnapshot({includeMetadataChanges:true},s=>{
    meta=s.metadata;erroNuvem=false;luz();
