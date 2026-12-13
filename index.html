@@ -65,15 +65,18 @@ footer{text-align:center;margin-top:24px}
 
 <h2>Lançar conta</h2>
 <div class="box">
-<label>Tirar foto ou escolher imagem do boleto<input type="file" id="foto" accept="image/*,application/pdf"></label>
+<button type="button" id="camera">📷 Fotografar boleto</button>
+<input type="file" id="cam" accept="image/*" capture="environment" hidden>
+<label>Ou escolher imagem ou PDF<input type="file" id="foto" accept="image/*,application/pdf"></label>
 <div id="st" class="mu"></div>
-<label>Ou cole a linha digitável<input id="linha" inputmode="numeric"></label>
+<details class="mu" style="margin-top:8px"><summary>Colar linha digitável (opcional)</summary><input id="linha" inputmode="numeric" aria-label="Linha digitável"></details>
 <label>Nome da conta<input id="nome"></label>
 <label>Valor (R$)<input id="valor" inputmode="decimal"></label>
 <label>Vencimento<input id="venc" type="date"></label>
-<label>Tipo<select id="tipo"><option>Moradia</option><option>Água / Luz / Gás</option><option>Alimentação</option><option>Financiamento / Empréstimo</option><option>Cartão de crédito</option><option>Internet / Telefone</option><option>Viagens</option><option>Outros</option></select></label>
+<label>Tipo<select id="tipo"><option value="Moradia">🏠 Moradia</option><option value="Água">💧 Água</option><option value="Luz">💡 Luz</option><option value="Gás">🔥 Gás</option><option value="Alimentação">🛒 Alimentação</option><option value="Internet / Telefone">📶 Internet / Telefone</option><option value="Clube / Lazer">🎾 Clube / Lazer</option><option value="Financiamento / Empréstimo">🏦 Financiamento / Empréstimo</option><option value="Cartão de crédito">💳 Cartão de crédito</option><option value="Viagens">✈️ Viagens</option><option value="Outros">📌 Outros</option></select></label>
 <label class="ck"><input type="checkbox" id="deb">Débito automático</label>
 <label class="ck"><input type="checkbox" id="rep">Repete todo mês</label>
+<label>Este valor vale até (opcional)<input id="ate" type="month"></label>
 <button id="salvar">Salvar conta</button>
 </div>
 
@@ -158,6 +161,27 @@ function lerLinha(t){
 }
 $('linha').oninput=e=>lerLinha(e.target.value);
 
+// código de barras do boleto (44 números): valor e vencimento exatos
+async function lerBarras(f){
+ try{
+  if(!('BarcodeDetector' in window)||!f.type.startsWith('image/'))return null;
+  const achados=await new BarcodeDetector({formats:['itf']}).detect(await createImageBitmap(f));
+  const n=(achados.find(x=>/^\d{44}$/.test(x.rawValue))||{}).rawValue;
+  if(!n)return null;
+  if(n[0]=='8')return{valor:'68'.includes(n[2])?+n.slice(4,15)/100:0,venc:''};
+  let soma=0,p=2;
+  for(const c of [...(n.slice(0,4)+n.slice(5))].reverse()){soma+=c*p;p=p==9?2:p+1}
+  let dv=11-soma%11;if(dv>9)dv=1;
+  if(dv!=n[4])return null;
+  const fator=+n.slice(5,9);
+  return{valor:+n.slice(9,19)/100,venc:fator>=1000?iso(new Date(2025,1,22+fator-1000)):''};
+ }catch(e){return null}
+}
+function usarBarras(b){
+ if(b.valor)$('valor').value=b.valor.toFixed(2).replace('.',',');
+ if(b.venc)$('venc').value=b.venc;
+}
+
 async function lerOCR(f){
  try{
   const t=(await Tesseract.recognize(f,'por')).data.text;
@@ -183,7 +207,7 @@ mostraChave();
 
 async function lerIA(f){
  const b64=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result.split(',')[1]);r.onerror=no;r.readAsDataURL(f)});
- const tipos=[...$('tipo').options].map(o=>o.text);
+ const tipos=[...$('tipo').options].map(o=>o.value);
  const pedido=`Leia este boleto ou conta brasileira. Responda só um JSON: {"nome":"empresa ou descrição curta","valor":0.00,"vencimento":"AAAA-MM-DD","linha":"linha digitável, só números","tipo":"um de: ${tipos.join('; ')}","debito":true se disser que está em débito automático}. Use null no que não estiver legível. Não invente.`;
  let erro;
  for(const m of ['gemini-3.5-flash-lite','gemini-3.8-flash']){
@@ -195,11 +219,14 @@ async function lerIA(f){
  throw new Error('código '+erro);
 }
 
-$('foto').onchange=async e=>{
+$('camera').onclick=()=>$('cam').click();
+$('foto').onchange=$('cam').onchange=async e=>{
  const f=e.target.files[0];if(!f)return;
  e.target.value='';
- if(!edit){['nome','valor','venc','linha'].forEach(k=>$(k).value='');$('deb').checked=false}
+ if(!edit){['nome','valor','venc','linha','ate'].forEach(k=>$(k).value='');$('deb').checked=false}
  $('st').textContent='Lendo, aguarde...';
+ const barras=await lerBarras(f);
+ if(barras)usarBarras(barras);
  if(chaveIA()){
   try{
    const j=await lerIA(f);
@@ -212,22 +239,24 @@ $('foto').onchange=async e=>{
    }
    if(/^\d{4}-\d{2}-\d{2}$/.test(j.vencimento))$('venc').value=j.vencimento;
    if(j.nome)$('nome').value=j.nome;
-   if([...$('tipo').options].some(o=>o.text==j.tipo))$('tipo').value=j.tipo;
+   if([...$('tipo').options].some(o=>o.value==j.tipo))$('tipo').value=j.tipo;
    $('deb').checked=j.debito===true;
+   if(barras){usarBarras(barras);difere=false}
    $('st').textContent=difere?'Atenção: o valor lido é diferente do valor da linha digitável. Confira no boleto.':'Leitura por IA feita. Confira antes de salvar.';
    return;
   }catch(err){$('st').textContent='A IA não respondeu ('+err.message+'). Tentando sem IA...'}
  }
+ if(barras){$('st').textContent='Código de barras lido. Escreva o nome, escolha o tipo e salve.';return}
  if(f.type=='application/pdf'){$('st').textContent='PDF só é lido com a IA. Envie um print.';return}
  await lerOCR(f);
 };
 
 $('salvar').onclick=()=>{
- const c={id:edit||Date.now(),nome:$('nome').value.trim(),valor:num($('valor').value),venc:$('venc').value,tipo:$('tipo').value,deb:$('deb').checked,rep:$('rep').checked,pago:false};
+ const c={id:edit||Date.now(),nome:$('nome').value.trim(),valor:num($('valor').value),venc:$('venc').value,tipo:$('tipo').value,deb:$('deb').checked,rep:$('rep').checked,ate:$('ate').value,pago:false};
  if(!c.nome||!c.valor||!c.venc)return alert('Preencha nome, valor e vencimento.');
  const i=d.contas.findIndex(x=>x.id==c.id);
  if(i<0)d.contas.push(c);else{c.pago=d.contas[i].pago;c.gerou=d.contas[i].gerou;d.contas[i]=c}
- edit=null;['nome','valor','venc','linha'].forEach(k=>$(k).value='');
+ edit=null;['nome','valor','venc','linha','ate'].forEach(k=>$(k).value='');
  $('deb').checked=$('rep').checked=false;$('st').textContent='';$('salvar').textContent='Salvar conta';
  save();draw();
 };
@@ -240,7 +269,8 @@ function agir(a,id){
    const [y,m,dia]=c.venc.split('-').map(Number);
    const ult=new Date(y,m+1,0).getDate();
    const base=c.dia||dia;
-   d.contas.push({...c,id:Date.now(),dia:base,venc:iso(new Date(y,m,Math.min(base,ult))),pago:false});
+   const prox=iso(new Date(y,m,Math.min(base,ult)));
+   d.contas.push({...c,id:Date.now(),dia:base,venc:prox,pago:false,conferir:!!c.ate&&prox.slice(0,7)>c.ate});
    c.gerou=true;
   }
  }
@@ -248,7 +278,10 @@ function agir(a,id){
  if(a=='ed'){
   edit=c.id;['nome','venc','tipo'].forEach(k=>$(k).value=c[k]);
   $('valor').value=c.valor.toFixed(2).replace('.',',');$('deb').checked=c.deb;$('rep').checked=c.rep;
-  $('salvar').textContent='Salvar alteração';$('nome').scrollIntoView();return;
+  $('salvar').textContent='Salvar alteração';
+  let ate=c.ate||'';
+  if(c.conferir){const [y,m]=c.venc.split('-').map(Number);ate=iso(new Date(y,m+4,1)).slice(0,7)}
+  $('ate').value=ate;$('nome').scrollIntoView();return;
  }
  if(a=='ag'){
   const v=c.venc.replace(/-/g,'');
@@ -257,6 +290,8 @@ function agir(a,id){
  }
  save();draw();
 }
+
+const icone={'Moradia':'🏠','Água':'💧','Luz':'💡','Gás':'🔥','Alimentação':'🛒','Internet / Telefone':'📶','Clube / Lazer':'🎾','Financiamento / Empréstimo':'🏦','Cartão de crédito':'💳','Viagens':'✈️','Outros':'📌','Água / Luz / Gás':'💡'};
 
 function draw(){
  const hoje=iso(new Date()),mes=hoje.slice(0,7);
@@ -271,7 +306,7 @@ function draw(){
 
  let plano='';
  if(sobra<0){
-  const ordem=['Moradia','Água / Luz / Gás','Alimentação','Financiamento / Empréstimo','Cartão de crédito','Internet / Telefone','Outros','Viagens'];
+  const ordem=['Moradia','Água','Luz','Água / Luz / Gás','Gás','Alimentação','Financiamento / Empréstimo','Cartão de crédito','Internet / Telefone','Clube / Lazer','Outros','Viagens'];
   const p=c=>c.deb?-1:ordem.indexOf(c.tipo);
   let resto=Math.max(livre,0),sim=[],nao=[];
   [...ab].sort((a,b)=>p(a)-p(b)||a.venc.localeCompare(b.venc)).forEach(c=>{if(c.valor<=resto){sim.push(c);resto-=c.valor}else nao.push(c)});
@@ -280,9 +315,10 @@ function draw(){
  }
  $('plano').innerHTML=plano;
 
- $('lista').innerHTML=[...d.contas].sort((a,b)=>a.pago-b.pago||a.venc.localeCompare(b.venc)).map(c=>`<div class="box"><div class="top"><span>${esc(c.nome)}</span><span>${R(c.valor)}</span></div>
+ $('lista').innerHTML=[...d.contas].sort((a,b)=>a.pago-b.pago||a.venc.localeCompare(b.venc)).map(c=>`<div class="box"><div class="top"><span>${icone[c.tipo]||'📌'} ${esc(c.nome)}</span><span>${R(c.valor)}</span></div>
  <div class="mu">${br(c.venc)}, ${esc(c.tipo)}${c.deb?', débito automático':''}</div>
  <div class="${c.pago?'ok':dias(c.venc)<0?'ru':'al'}">${c.pago?(c.deb?'Conferido, tudo ok':'Paga'):quando(dias(c.venc))}</div>
+ ${c.conferir&&!c.pago?'<div class="al">⚠️ Valor venceu a validade: confira o boleto novo e toque no lápis.</div>':''}
  <div class="row"><button data-a="pg" data-id="${c.id}">${c.pago?'Desfazer':c.deb?'Conferir débito':'Paguei'}</button><button class="sec" data-a="ag" data-id="${c.id}">Agenda</button><button class="sec" data-a="ed" data-id="${c.id}" aria-label="Editar">✏️</button><button class="sec" data-a="del" data-id="${c.id}" aria-label="Apagar">🗑️</button></div></div>`).join('')||'<div class="box mu">Nenhuma conta ainda. Lance a primeira acima.</div>';
 }
 $('lista').onclick=e=>{const b=e.target.closest('button');if(b)agir(b.dataset.a,b.dataset.id)};
@@ -321,7 +357,7 @@ document.addEventListener('visibilitychange',()=>{
 rotulo();
 $('email').value=ler('email');
 
-const VERSAO='1.0';
+const VERSAO='1.2';
 document.querySelectorAll('.ver').forEach(x=>x.textContent=VERSAO);
 $('olho').onclick=()=>{
  const ver=$('senha').type=='password';
