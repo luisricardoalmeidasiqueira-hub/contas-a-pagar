@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Contas a Pagar</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" href="icone-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Contas a Pagar">
+<meta name="theme-color" content="#031b4e">
+<style>
+:root{--bg:#eef3f1;--card:#fff;--tx:#14302b;--mu:#587069;--ac:#0f766e;--ok:#15803d;--al:#b45309;--ru:#b91c1c;--ln:#cbd9d5;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1b19;--card:#182a26;--tx:#e6f2ef;--mu:#9bb5ae;--ac:#2dd4bf;--ok:#4ade80;--al:#fbbf24;--ru:#f87171;--ln:#2d4540;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px system-ui,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main{max-width:520px;margin:auto;padding:14px}
+h1{font-size:1.3rem}h2{font-size:1.05rem;margin:24px 0 8px}
+.box{background:var(--card);border:1px solid var(--ln);border-radius:12px;padding:12px;margin-bottom:8px}
+#saldo{font-size:2rem;font-weight:700}
+input,select,button{font:inherit;width:100%;padding:11px;margin-top:4px;border-radius:8px;border:1px solid var(--ln);background:var(--card);color:var(--tx)}
+button{background:var(--ac);color:var(--bg);border:0;font-weight:600}
+label{display:block;margin-top:8px;color:var(--mu);font-size:.9rem}
+label.ck{color:var(--tx)}.ck input{width:auto;margin-right:8px}
+.row{display:flex;gap:6px}.row button{font-size:.85rem;padding:8px}
+.sec{background:none;border:1px solid var(--ln);color:var(--tx)}
+.mu{color:var(--mu);font-size:.9rem}.ok{color:var(--ok)}.al{color:var(--al)}.ru{color:var(--ru)}
+.top{display:flex;justify-content:space-between;gap:8px;font-weight:600}
+#bola{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;background:var(--ru)}
+</style>
+</head>
+<body>
+<main>
+<h1>Contas a Pagar</h1>
+<div class="mu" role="status"><span id="bola"></span><span id="estado">Desconectado</span></div>
+<div id="aviso" class="al"></div>
+<div id="login" class="box" hidden>
+<label>E-mail<input id="email" type="email" autocomplete="email"></label>
+<label>Senha (mínimo 6 caracteres)<input id="senha" type="password" autocomplete="current-password"></label>
+<button id="entrar">Entrar</button>
+<button id="criar" class="sec">Criar meu acesso</button>
+<button id="esqueci" class="sec">Esqueci a senha</button>
+</div>
+<div id="app" hidden>
+<div class="box">
+<label>Meu salário (R$)<input id="sal" inputmode="decimal"></label>
+<div class="mu" style="margin-top:10px">Sobra depois das contas em aberto</div>
+<div id="saldo"></div>
+<div id="tot" class="mu"></div>
+</div>
+<div id="avisos"></div>
+<div id="plano"></div>
+
+<h2>Lançar conta</h2>
+<div class="box">
+<label>Tirar foto ou escolher imagem do boleto<input type="file" id="foto" accept="image/*,application/pdf"></label>
+<div id="st" class="mu"></div>
+<label>Ou cole a linha digitável<input id="linha" inputmode="numeric"></label>
+<label>Nome da conta<input id="nome"></label>
+<label>Valor (R$)<input id="valor" inputmode="decimal"></label>
+<label>Vencimento<input id="venc" type="date"></label>
+<label>Tipo<select id="tipo"><option>Moradia</option><option>Água / Luz / Gás</option><option>Alimentação</option><option>Financiamento / Empréstimo</option><option>Cartão de crédito</option><option>Internet / Telefone</option><option>Viagens</option><option>Outros</option></select></label>
+<label class="ck"><input type="checkbox" id="deb">Débito automático</label>
+<label class="ck"><input type="checkbox" id="rep">Repete todo mês</label>
+<button id="salvar">Salvar conta</button>
+</div>
+
+<h2>Contas</h2>
+<div id="lista"></div>
+<h2>Leitura por IA</h2>
+<div class="box">
+<label>Chave da API do Gemini (fica só neste aparelho)<input id="chave" type="password" autocomplete="off"></label>
+<button id="gravar">Salvar chave</button>
+<div id="stia" class="mu"></div>
+</div>
+<button id="sair" class="sec" hidden>Sair</button>
+</div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+// Projeto no Firebase
+const firebaseConfig={
+ apiKey:"AIzaSyBYResd_Xp5pHlqKrm1Mzl2Gs4fhgEjkYg",
+ authDomain:"manutencao-de-veiculos-2c288.firebaseapp.com",
+ projectId:"manutencao-de-veiculos-2c288",
+ storageBucket:"manutencao-de-veiculos-2c288.firebasestorage.app",
+ messagingSenderId:"681499055095",
+ appId:"1:681499055095:web:902f52f85321489d6c54f2"
+};
+const $=id=>document.getElementById(id);
+let d={sal:0,contas:[]},edit=null;
+if(!firebaseConfig.apiKey)try{d=JSON.parse(localStorage.getItem('contas'))||d}catch(e){}
+const nuvem=!!firebaseConfig.apiKey;
+let ref=null,parar=null,migrando=false;
+const limpo=()=>JSON.parse(JSON.stringify(d));
+let meta=null,erroNuvem=false;
+function luz(){
+ let c='ru',t='Desconectado';
+ if(!navigator.onLine)t='Sem internet';
+ else if(erroNuvem)t='Erro na nuvem';
+ else if(meta){
+  if(meta.fromCache||meta.hasPendingWrites){c='al';t='Sincronizando...'}
+  else{c='ok';t='Conectado e salvo na nuvem'}
+ }
+ $('bola').style.background=`var(--${c})`;$('estado').textContent=t;
+}
+addEventListener('online',luz);addEventListener('offline',luz);
+const falhou=e=>{erroNuvem=true;luz();$('aviso').textContent='Erro na nuvem: '+(e.code||e.message)};
+const save=()=>{
+ if(nuvem){if(ref)ref.set(limpo()).catch(falhou);return}
+ try{localStorage.setItem('contas',JSON.stringify(d))}catch(e){alert('Não consegui salvar no celular.')}
+};
+const num=s=>{s=String(s).replace(/[^\d.,]/g,'');if(s.includes(','))s=s.replace(/\./g,'').replace(',','.');return parseFloat(s)||0};
+const R=v=>v.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const iso=x=>x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');
+const dias=v=>Math.round((new Date(v+'T00:00')-new Date().setHours(0,0,0,0))/864e5);
+const br=v=>v.split('-').reverse().join('/');
+const quando=n=>n<0?`Atrasada há ${-n} dia(s)`:n==0?'Vence hoje':`Faltam ${n} dia(s)`;
+
+function lerLinha(t){
+ const n=t.replace(/\D/g,'');
+ if(n.length==48&&n[0]=='8'){
+  const b=n.match(/.{12}/g).map(x=>x.slice(0,11)).join('');
+  if('68'.includes(b[2]))$('valor').value=(+b.slice(4,15)/100).toFixed(2).replace('.',',');
+  return true;
+ }
+ if(n.length==47){
+  const f=+n.slice(33,37),v=+n.slice(37)/100;
+  if(v)$('valor').value=v.toFixed(2).replace('.',',');
+  if(f>=1000)$('venc').value=iso(new Date(2025,1,22+f-1000));
+  return true;
+ }
+ return false;
+}
+$('linha').oninput=e=>lerLinha(e.target.value);
+
+async function lerOCR(f){
+ try{
+  const t=(await Tesseract.recognize(f,'por')).data.text;
+  const dt=t.match(/\b\d{2}\/\d{2}\/20\d{2}\b/);
+  if(dt)$('venc').value=dt[0].split('/').reverse().join('-');
+  const vs=(t.match(/\d{1,3}(\.?\d{3})*,\d{2}/g)||[]).map(num);
+  if(vs.length)$('valor').value=Math.max(...vs).toFixed(2).replace('.',',');
+  const l=t.split('\n').find(x=>[47,48].includes(x.replace(/\D/g,'').length));
+  if(l){$('linha').value=l;lerLinha(l)}
+  if(/d[eé]bito autom[aá]tico/i.test(t))$('deb').checked=true;
+  if(/fatura|cart[aã]o/i.test(t))$('tipo').value='Cartão de crédito';
+  $('st').textContent='Leitura feita sem IA. Confira valor e data antes de salvar.';
+ }catch(err){$('st').textContent='Não consegui ler. Verifique a internet ou tire outra foto, reta e com boa luz.'}
+}
+
+const chaveIA=()=>{try{return localStorage.getItem('chaveIA')||''}catch(e){return ''}};
+const mostraChave=()=>$('stia').textContent=chaveIA()?'IA ativada neste aparelho.':'Sem chave: a foto é lida sem IA.';
+$('gravar').onclick=()=>{
+ try{localStorage.setItem('chaveIA',$('chave').value.trim())}catch(e){}
+ $('chave').value='';mostraChave();
+};
+mostraChave();
+
+async function lerIA(f){
+ const b64=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result.split(',')[1]);r.onerror=no;r.readAsDataURL(f)});
+ const tipos=[...$('tipo').options].map(o=>o.text);
+ const pedido=`Leia este boleto ou conta brasileira. Responda só um JSON: {"nome":"empresa ou descrição curta","valor":0.00,"vencimento":"AAAA-MM-DD","linha":"linha digitável, só números","tipo":"um de: ${tipos.join('; ')}","debito":true se disser que está em débito automático}. Use null no que não estiver legível. Não invente.`;
+ let erro;
+ for(const m of ['gemini-3.5-flash-lite','gemini-3.8-flash']){
+  const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':chaveIA()},body:JSON.stringify({contents:[{parts:[{inline_data:{mime_type:f.type,data:b64}},{text:pedido}]}],generationConfig:{responseMimeType:'application/json'}})});
+  if(!r.ok){erro=r.status;continue}
+  const j=JSON.parse((await r.json()).candidates[0].content.parts.map(p=>p.text||'').join(''));
+  return Array.isArray(j)?j[0]:j;
+ }
+ throw new Error('código '+erro);
+}
+
+$('foto').onchange=async e=>{
+ const f=e.target.files[0];if(!f)return;
+ e.target.value='';
+ if(!edit){['nome','valor','venc','linha'].forEach(k=>$(k).value='');$('deb').checked=false}
+ $('st').textContent='Lendo, aguarde...';
+ if(chaveIA()){
+  try{
+   const j=await lerIA(f);
+   let difere=false;
+   if(j.linha){$('linha').value=j.linha;lerLinha(String(j.linha))}
+   if(j.valor>0){
+    const daLinha=num($('valor').value);
+    difere=daLinha>0&&Math.abs(daLinha-j.valor)>0.009;
+    $('valor').value=Number(j.valor).toFixed(2).replace('.',',');
+   }
+   if(/^\d{4}-\d{2}-\d{2}$/.test(j.vencimento))$('venc').value=j.vencimento;
+   if(j.nome)$('nome').value=j.nome;
+   if([...$('tipo').options].some(o=>o.text==j.tipo))$('tipo').value=j.tipo;
+   $('deb').checked=j.debito===true;
+   $('st').textContent=difere?'Atenção: o valor lido é diferente do valor da linha digitável. Confira no boleto.':'Leitura por IA feita. Confira antes de salvar.';
+   return;
+  }catch(err){$('st').textContent='A IA não respondeu ('+err.message+'). Tentando sem IA...'}
+ }
+ if(f.type=='application/pdf'){$('st').textContent='PDF só é lido com a IA. Envie um print.';return}
+ await lerOCR(f);
+};
+
+$('salvar').onclick=()=>{
+ const c={id:edit||Date.now(),nome:$('nome').value.trim(),valor:num($('valor').value),venc:$('venc').value,tipo:$('tipo').value,deb:$('deb').checked,rep:$('rep').checked,pago:false};
+ if(!c.nome||!c.valor||!c.venc)return alert('Preencha nome, valor e vencimento.');
+ const i=d.contas.findIndex(x=>x.id==c.id);
+ if(i<0)d.contas.push(c);else{c.pago=d.contas[i].pago;c.gerou=d.contas[i].gerou;d.contas[i]=c}
+ edit=null;['nome','valor','venc','linha'].forEach(k=>$(k).value='');
+ $('deb').checked=$('rep').checked=false;$('st').textContent='';$('salvar').textContent='Salvar conta';
+ save();draw();
+};
+
+function agir(a,id){
+ const c=d.contas.find(x=>x.id==id);
+ if(a=='pg'){
+  c.pago=!c.pago;
+  if(c.pago&&c.rep&&!c.gerou){
+   const [y,m,dia]=c.venc.split('-').map(Number);
+   const ult=new Date(y,m+1,0).getDate();
+   const base=c.dia||dia;
+   d.contas.push({...c,id:Date.now(),dia:base,venc:iso(new Date(y,m,Math.min(base,ult))),pago:false});
+   c.gerou=true;
+  }
+ }
+ if(a=='del'){if(!confirm('Apagar '+c.nome+'?'))return;d.contas=d.contas.filter(x=>x!=c)}
+ if(a=='ed'){
+  edit=c.id;['nome','venc','tipo'].forEach(k=>$(k).value=c[k]);
+  $('valor').value=c.valor.toFixed(2).replace('.',',');$('deb').checked=c.deb;$('rep').checked=c.rep;
+  $('salvar').textContent='Salvar alteração';$('nome').scrollIntoView();return;
+ }
+ if(a=='ag'){
+  const v=c.venc.replace(/-/g,'');
+  const ics=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Contas//PT','BEGIN:VEVENT','UID:'+c.id,'DTSTAMP:'+v+'T000000Z','DTSTART;VALUE=DATE:'+v,'SUMMARY:Pagar '+c.nome+' '+R(c.valor),'BEGIN:VALARM','TRIGGER:-P2D','ACTION:DISPLAY','DESCRIPTION:Conta a vencer','END:VALARM','END:VEVENT','END:VCALENDAR'].join('\r\n');
+  const l=document.createElement('a');l.href=URL.createObjectURL(new Blob([ics],{type:'text/calendar'}));l.download='conta.ics';l.click();return;
+ }
+ save();draw();
+}
+
+function draw(){
+ const hoje=iso(new Date()),mes=hoje.slice(0,7);
+ const ab=d.contas.filter(c=>!c.pago&&c.venc.slice(0,7)<=mes);
+ const pagas=d.contas.filter(c=>c.pago&&c.venc.slice(0,7)==mes);
+ const soma=l=>l.reduce((s,c)=>s+c.valor,0);
+ const livre=d.sal-soma(pagas),sobra=livre-soma(ab);
+ $('saldo').textContent=R(sobra);$('saldo').className=sobra<0?'ru':'ok';
+ $('tot').textContent=`Em aberto: ${R(soma(ab))} | Pago: ${R(soma(pagas))} | Cartão: ${R(soma(ab.filter(c=>c.tipo=='Cartão de crédito')))}`;
+
+ $('avisos').innerHTML=d.contas.filter(c=>!c.pago&&dias(c.venc)<=5).map(c=>`<div class="box ${dias(c.venc)<0?'ru':'al'}">${quando(dias(c.venc))}: ${esc(c.nome)}, ${R(c.valor)}${c.deb?' (débito automático: confira o saldo e o extrato)':''}</div>`).join('');
+
+ let plano='';
+ if(sobra<0){
+  const ordem=['Moradia','Água / Luz / Gás','Alimentação','Financiamento / Empréstimo','Cartão de crédito','Internet / Telefone','Outros','Viagens'];
+  const p=c=>c.deb?-1:ordem.indexOf(c.tipo);
+  let resto=Math.max(livre,0),sim=[],nao=[];
+  [...ab].sort((a,b)=>p(a)-p(b)||a.venc.localeCompare(b.venc)).forEach(c=>{if(c.valor<=resto){sim.push(c);resto-=c.valor}else nao.push(c)});
+  const li=l=>l.map(c=>`<li>${esc(c.nome)}: ${R(c.valor)}${c.deb?' (débito automático)':''}</li>`).join('')||'<li>Nenhuma</li>';
+  plano=`<h2>O dinheiro não dá: faltam ${R(-sobra)}</h2><div class="box"><b class="ok">Pague nesta ordem</b><ul>${li(sim)}</ul><b class="ru">Negocie antes de vencer</b><ul>${li(nao)}</ul><div class="mu">Débito automático entra primeiro porque o banco desconta sozinho; se não couber, fale com o banco antes. No cartão, evite pagar só o mínimo: os juros são muito altos.</div></div>`;
+ }
+ $('plano').innerHTML=plano;
+
+ $('lista').innerHTML=[...d.contas].sort((a,b)=>a.pago-b.pago||a.venc.localeCompare(b.venc)).map(c=>`<div class="box"><div class="top"><span>${esc(c.nome)}</span><span>${R(c.valor)}</span></div>
+ <div class="mu">${br(c.venc)}, ${esc(c.tipo)}${c.deb?', débito automático':''}</div>
+ <div class="${c.pago?'ok':dias(c.venc)<0?'ru':'al'}">${c.pago?(c.deb?'Conferido, tudo ok':'Paga'):quando(dias(c.venc))}</div>
+ <div class="row"><button data-a="pg" data-id="${c.id}">${c.pago?'Desfazer':c.deb?'Conferir débito':'Paguei'}</button><button class="sec" data-a="ag" data-id="${c.id}">Agenda</button><button class="sec" data-a="ed" data-id="${c.id}" aria-label="Editar">✏️</button><button class="sec" data-a="del" data-id="${c.id}" aria-label="Apagar">🗑️</button></div></div>`).join('')||'<div class="box mu">Nenhuma conta ainda. Lance a primeira acima.</div>';
+}
+$('lista').onclick=e=>{const b=e.target.closest('button');if(b)agir(b.dataset.a,b.dataset.id)};
+$('sal').value=d.sal?d.sal.toFixed(2).replace('.',','):'';
+$('sal').onchange=e=>{d.sal=num(e.target.value);save();draw()};
+draw();
+
+function iniciar(){
+ if(!nuvem){$('app').hidden=false;$('aviso').textContent='Modo sem nuvem: falta colar o firebaseConfig.';return}
+ if(!window.firebase){$('aviso').textContent='Sem conexão com o Firebase. Verifique a internet e recarregue.';return}
+ firebase.initializeApp(firebaseConfig);
+ const auth=firebase.auth(),db=firebase.firestore();
+ db.enablePersistence().catch(()=>{});
+ const erro=e=>$('aviso').textContent='Não deu certo. Confira e-mail e senha. ('+e.code+')';
+ $('entrar').onclick=()=>auth.signInWithEmailAndPassword($('email').value.trim(),$('senha').value).catch(erro);
+ $('criar').onclick=()=>auth.createUserWithEmailAndPassword($('email').value.trim(),$('senha').value).catch(erro);
+ $('esqueci').onclick=()=>auth.sendPasswordResetEmail($('email').value.trim()).then(()=>$('aviso').textContent='Se o e-mail tiver cadastro, você receberá um link.').catch(erro);
+ $('sair').onclick=()=>auth.signOut();
+ auth.onAuthStateChanged(u=>{
+  if(parar)parar();
+  parar=ref=meta=null;erroNuvem=false;luz();edit=null;d={sal:0,contas:[]};draw();
+  $('login').hidden=!!u;$('app').hidden=true;$('sair').hidden=!u;
+  $('aviso').textContent=u?'Carregando suas contas...':'';
+  if(!u)return;
+  const doc=db.collection('minhasContas').doc(u.uid);
+  parar=doc.onSnapshot({includeMetadataChanges:true},s=>{
+   meta=s.metadata;erroNuvem=false;luz();
+   // sem resposta do servidor e sem cópia no aparelho: espera, para não apagar nada
+   if(!s.exists&&s.metadata.fromCache)return;
+   if(s.exists)d=s.data();
+   ref=doc;$('app').hidden=false;$('aviso').textContent='';
+   if(!s.metadata.fromCache)migrar(doc,s.exists);
+   if(document.activeElement!=$('sal'))$('sal').value=d.sal?d.sal.toFixed(2).replace('.',','):'';
+   draw();
+  },falhou);
+ });
+}
+
+// leva para a nuvem o que já estava salvo neste aparelho
+function migrar(doc,existe){
+ let velho=null;
+ try{velho=JSON.parse(localStorage.getItem('contas'))}catch(e){}
+ if(!velho){if(!existe)doc.set(limpo()).catch(falhou);return}
+ if(migrando)return;migrando=true;
+ const ids=new Set(d.contas.map(c=>c.id));
+ d={sal:d.sal||velho.sal||0,contas:d.contas.concat(velho.contas.filter(c=>!ids.has(c.id)))};
+ doc.set(limpo()).then(()=>localStorage.removeItem('contas')).catch(falhou).finally(()=>migrando=false);
+}
+iniciar();
+</script>
+</body>
+</html>
