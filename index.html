@@ -30,6 +30,7 @@ label.ck{color:var(--tx)}.ck input{width:auto;margin-right:8px}
 #trava:not([hidden]){position:fixed;inset:0;background:var(--bg);display:flex;flex-direction:column;justify-content:center;gap:10px;padding:24px;text-align:center;z-index:9}
 .senha{display:flex;gap:6px}.senha button{width:56px;flex:none}
 input[type=password]::-ms-reveal{display:none}
+.vers{display:flex;align-items:center;gap:10px}.vers button{width:auto;padding:6px 10px;margin:0}
 footer{text-align:center;margin-top:24px}
 </style>
 </head>
@@ -42,7 +43,8 @@ footer{text-align:center;margin-top:24px}
 </div>
 <main>
 <h1>Contas a Pagar</h1>
-<div class="mu">Versão <span class="ver"></span></div>
+<div class="mu vers">Versão <span class="ver"></span><button id="atualizar" class="sec">🔄 Atualizar</button></div>
+<div id="statu" class="mu" role="status"></div>
 <div class="mu" role="status"><span id="bola"></span><span id="estado">Desconectado</span></div>
 <div id="aviso" class="al"></div>
 <div id="login" class="box" hidden>
@@ -255,7 +257,7 @@ $('salvar').onclick=()=>{
  const c={id:edit||Date.now(),nome:$('nome').value.trim(),valor:num($('valor').value),venc:$('venc').value,tipo:$('tipo').value,deb:$('deb').checked,rep:$('rep').checked,ate:$('ate').value,pago:false};
  if(!c.nome||!c.valor||!c.venc)return alert('Preencha nome, valor e vencimento.');
  const i=d.contas.findIndex(x=>x.id==c.id);
- if(i<0)d.contas.push(c);else{c.pago=d.contas[i].pago;c.gerou=d.contas[i].gerou;d.contas[i]=c}
+ if(i<0)d.contas.push(c);else{for(const k of ['pago','gerou','pagoEm','auto','dia'])c[k]=d.contas[i][k];d.contas[i]=c}
  edit=null;['nome','valor','venc','linha','ate'].forEach(k=>$(k).value='');
  $('deb').checked=$('rep').checked=false;$('st').textContent='';$('salvar').textContent='Salvar conta';
  save();draw();
@@ -265,12 +267,13 @@ function agir(a,id){
  const c=d.contas.find(x=>x.id==id);
  if(a=='pg'){
   c.pago=!c.pago;
+  c.pagoEm=c.pago?iso(new Date()).slice(0,7):'';
   if(c.pago&&c.rep&&!c.gerou){
    const [y,m,dia]=c.venc.split('-').map(Number);
    const ult=new Date(y,m+1,0).getDate();
    const base=c.dia||dia;
    const prox=iso(new Date(y,m,Math.min(base,ult)));
-   d.contas.push({...c,id:Date.now(),dia:base,venc:prox,pago:false,conferir:!!c.ate&&prox.slice(0,7)>c.ate});
+   d.contas.push({...c,id:Date.now(),dia:base,venc:prox,pago:false,pagoEm:'',auto:true,gerou:false,conferir:!!c.ate&&prox.slice(0,7)>c.ate});
    c.gerou=true;
   }
  }
@@ -295,8 +298,8 @@ const icone={'Moradia':'🏠','Água':'💧','Luz':'💡','Gás':'🔥','Aliment
 
 function draw(){
  const hoje=iso(new Date()),mes=hoje.slice(0,7);
- const ab=d.contas.filter(c=>!c.pago&&c.venc.slice(0,7)<=mes);
- const pagas=d.contas.filter(c=>c.pago&&c.venc.slice(0,7)==mes);
+ const ab=d.contas.filter(c=>!c.pago&&(!c.auto||c.venc.slice(0,7)<=mes));
+ const pagas=d.contas.filter(c=>c.pago&&(c.pagoEm||c.venc.slice(0,7))==mes);
  const soma=l=>l.reduce((s,c)=>s+c.valor,0);
  const livre=d.sal-soma(pagas),sobra=livre-soma(ab);
  $('saldo').textContent=R(sobra);$('saldo').className=sobra<0?'ru':'ok';
@@ -357,7 +360,16 @@ document.addEventListener('visibilitychange',()=>{
 rotulo();
 $('email').value=ler('email');
 
-const VERSAO='1.2';
+const VERSAO='1.3';
+$('atualizar').onclick=async()=>{
+ $('statu').textContent='Procurando versão nova...';
+ try{
+  const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text();
+  const nova=(t.match(/const VERSAO='([\d.]+)'/)||[])[1];
+  if(nova==VERSAO){$('statu').textContent='Você já está na versão mais nova.';return}
+  location.replace(location.pathname+'?v='+Date.now());
+ }catch(e){$('statu').textContent='Sem internet para atualizar.'}
+};
 document.querySelectorAll('.ver').forEach(x=>x.textContent=VERSAO);
 $('olho').onclick=()=>{
  const ver=$('senha').type=='password';
