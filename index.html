@@ -57,7 +57,8 @@ footer{text-align:center;margin-top:24px}
 </div>
 <div id="app" hidden>
 <div class="box">
-<label>Meu salário (R$)<input id="sal" inputmode="decimal"></label>
+<label for="sal">Meu salário (R$)</label>
+<div class="senha"><input id="sal" inputmode="decimal"><button type="button" id="ver" class="sec"></button></div>
 <div id="rot" class="mu" style="margin-top:10px">Sobra do salário</div>
 <div id="saldo"></div>
 <div id="tot" class="mu"></div>
@@ -141,8 +142,12 @@ const save=()=>{
  if(nuvem){if(ref)ref.set(limpo()).catch(falhou);return}
  try{localStorage.setItem('contas',JSON.stringify(d))}catch(e){alert('Não consegui salvar no celular.')}
 };
-const num=s=>{s=String(s).replace(/[^\d.,]/g,'');if(s.includes(','))s=s.replace(/\./g,'').replace(',','.');return parseFloat(s)||0};
-const R=v=>v.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const num=s=>{s=String(s).replace(/[^\d.,]/g,'');if(s.includes(',')||/^\d{1,3}(\.\d{3})+$/.test(s))s=s.replace(/\./g,'').replace(',','.');return parseFloat(s)||0};
+const fmt=v=>v.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+const moeda=v=>v.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+let oculto=false;
+try{oculto=localStorage.getItem('oculto')=='1'}catch(e){}
+const R=v=>oculto?'R$ •••••':moeda(v);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
 const iso=x=>x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');
 const dias=v=>Math.round((new Date(v+'T00:00')-new Date().setHours(0,0,0,0))/864e5);
@@ -153,12 +158,12 @@ function lerLinha(t){
  const n=t.replace(/\D/g,'');
  if(n.length==48&&n[0]=='8'){
   const b=n.match(/.{12}/g).map(x=>x.slice(0,11)).join('');
-  if('68'.includes(b[2]))$('valor').value=(+b.slice(4,15)/100).toFixed(2).replace('.',',');
+  if('68'.includes(b[2]))$('valor').value=fmt(+b.slice(4,15)/100);
   return true;
  }
  if(n.length==47){
   const f=+n.slice(33,37),v=+n.slice(37)/100;
-  if(v)$('valor').value=v.toFixed(2).replace('.',',');
+  if(v)$('valor').value=fmt(v);
   if(f>=1000)$('venc').value=iso(new Date(2025,1,22+f-1000));
   return true;
  }
@@ -183,7 +188,7 @@ async function lerBarras(f){
  }catch(e){return null}
 }
 function usarBarras(b){
- if(b.valor)$('valor').value=b.valor.toFixed(2).replace('.',',');
+ if(b.valor)$('valor').value=fmt(b.valor);
  if(b.venc)$('venc').value=b.venc;
 }
 
@@ -193,7 +198,7 @@ async function lerOCR(f){
   const dt=t.match(/\b\d{2}\/\d{2}\/20\d{2}\b/);
   if(dt)$('venc').value=dt[0].split('/').reverse().join('-');
   const vs=(t.match(/\d{1,3}(\.?\d{3})*,\d{2}/g)||[]).map(num);
-  if(vs.length)$('valor').value=Math.max(...vs).toFixed(2).replace('.',',');
+  if(vs.length)$('valor').value=fmt(Math.max(...vs));
   const l=t.split('\n').find(x=>[47,48].includes(x.replace(/\D/g,'').length));
   if(l){$('linha').value=l;lerLinha(l)}
   if(/d[eé]bito autom[aá]tico/i.test(t))$('deb').checked=true;
@@ -240,7 +245,7 @@ $('foto').onchange=$('cam').onchange=async e=>{
    if(j.valor>0){
     const daLinha=num($('valor').value);
     difere=daLinha>0&&Math.abs(daLinha-j.valor)>0.009;
-    $('valor').value=Number(j.valor).toFixed(2).replace('.',',');
+    $('valor').value=fmt(Number(j.valor));
    }
    if(/^\d{4}-\d{2}-\d{2}$/.test(j.vencimento))$('venc').value=j.vencimento;
    if(j.nome)$('nome').value=j.nome;
@@ -286,7 +291,7 @@ function agir(a,id){
  if(a=='del'){if(!confirm('Apagar '+c.nome+'?'))return;d.contas=d.contas.filter(x=>x!=c)}
  if(a=='ed'){
   edit=c.id;['nome','venc','tipo'].forEach(k=>$(k).value=c[k]);
-  $('valor').value=c.valor.toFixed(2).replace('.',',');$('deb').checked=c.deb;$('rep').checked=c.rep;$('nocartao').checked=!!c.nocartao;
+  $('valor').value=fmt(c.valor);$('deb').checked=c.deb;$('rep').checked=c.rep;$('nocartao').checked=!!c.nocartao;
   $('salvar').textContent='Salvar alteração';
   let ate=c.ate||'';
   if(c.conferir){const [y,m]=c.venc.split('-').map(Number);ate=iso(new Date(y,m+4,1)).slice(0,7)}
@@ -294,7 +299,7 @@ function agir(a,id){
  }
  if(a=='ag'){
   const v=c.venc.replace(/-/g,'');
-  const ics=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Contas//PT','BEGIN:VEVENT','UID:'+c.id,'DTSTAMP:'+v+'T000000Z','DTSTART;VALUE=DATE:'+v,'SUMMARY:Pagar '+c.nome+' '+R(c.valor),'BEGIN:VALARM','TRIGGER:-P2D','ACTION:DISPLAY','DESCRIPTION:Conta a vencer','END:VALARM','END:VEVENT','END:VCALENDAR'].join('\r\n');
+  const ics=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Contas//PT','BEGIN:VEVENT','UID:'+c.id,'DTSTAMP:'+v+'T000000Z','DTSTART;VALUE=DATE:'+v,'SUMMARY:Pagar '+c.nome+' '+moeda(c.valor),'BEGIN:VALARM','TRIGGER:-P2D','ACTION:DISPLAY','DESCRIPTION:Conta a vencer','END:VALARM','END:VEVENT','END:VCALENDAR'].join('\r\n');
   const l=document.createElement('a');l.href=URL.createObjectURL(new Blob([ics],{type:'text/calendar'}));l.download='conta.ics';l.click();return;
  }
  save();draw();
@@ -355,8 +360,8 @@ function draw(){
  <div class="row"><button data-a="pg" data-id="${c.id}">${c.pago?'Desfazer':c.deb?'Conferir débito':'Paguei'}</button><button class="sec" data-a="ag" data-id="${c.id}">Agenda</button><button class="sec" data-a="ed" data-id="${c.id}" aria-label="Editar">✏️</button><button class="sec" data-a="del" data-id="${c.id}" aria-label="Apagar">🗑️</button></div></div>`)).join('')||'<div class="box mu">Nenhuma conta ainda. Lance a primeira acima.</div>';
 }
 $('lista').onclick=e=>{const b=e.target.closest('button');if(b)agir(b.dataset.a,b.dataset.id)};
-$('sal').value=d.sal?d.sal.toFixed(2).replace('.',','):'';
-$('sal').onchange=e=>{d.sal=num(e.target.value);save();draw()};
+$('sal').value=d.sal?fmt(d.sal):'';
+$('sal').onchange=e=>{d.sal=num(e.target.value);e.target.value=d.sal?fmt(d.sal):'';save();draw()};
 draw();
 
 // trava por Face ID / digital (vale só para este aparelho)
@@ -390,7 +395,15 @@ document.addEventListener('visibilitychange',()=>{
 rotulo();
 $('email').value=ler('email');
 
-const VERSAO='1.6';
+function olhar(){
+ $('sal').type=oculto?'password':'text';
+ $('ver').textContent=oculto?'🔒':'🔓';
+ $('ver').setAttribute('aria-label',oculto?'Mostrar valores':'Esconder valores');
+}
+$('ver').onclick=()=>{oculto=!oculto;try{localStorage.setItem('oculto',oculto?'1':'0')}catch(e){}olhar();draw()};
+olhar();
+$('valor').onchange=e=>{const v=num(e.target.value);if(v)e.target.value=fmt(v)};
+const VERSAO='1.8';
 $('atualizar').onclick=async()=>{
  $('statu').textContent='Procurando versão nova...';
  try{
@@ -451,7 +464,7 @@ function iniciar(){
    if(s.exists)d=s.data();
    ref=doc;$('app').hidden=false;$('aviso').textContent='';
    if(!s.metadata.fromCache)migrar(doc,s.exists);
-   if(document.activeElement!=$('sal'))$('sal').value=d.sal?d.sal.toFixed(2).replace('.',','):'';
+   if(document.activeElement!=$('sal'))$('sal').value=d.sal?fmt(d.sal):'';
    draw();
   },falhou);
  });
