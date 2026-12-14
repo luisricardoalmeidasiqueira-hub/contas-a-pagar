@@ -261,7 +261,7 @@ $('salvar').onclick=()=>{
  const c={id:edit||Date.now(),nome:$('nome').value.trim(),valor:num($('valor').value),venc:$('venc').value,tipo:$('tipo').value,deb:$('deb').checked,rep:$('rep').checked,nocartao:$('nocartao').checked,ate:$('ate').value,pago:false};
  if(!c.nome||!c.valor||!c.venc)return alert('Preencha nome, valor e vencimento.');
  const i=d.contas.findIndex(x=>x.id==c.id);
- if(i<0)d.contas.push(c);else{for(const k of ['pago','gerou','pagoEm','auto','dia'])c[k]=d.contas[i][k];d.contas[i]=c}
+ if(i<0)d.contas.push(c);else{for(const k of ['pago','gerou','pagoEm','auto','dia','filho'])c[k]=d.contas[i][k];d.contas[i]=c}
  edit=null;['nome','valor','venc','linha','ate'].forEach(k=>$(k).value='');
  $('deb').checked=$('rep').checked=$('nocartao').checked=false;$('st').textContent='';$('salvar').textContent='Salvar conta';
  save();draw();
@@ -277,9 +277,11 @@ function agir(a,id){
    const ult=new Date(y,m+1,0).getDate();
    const base=c.dia||dia;
    const prox=iso(new Date(y,m,Math.min(base,ult)));
-   d.contas.push({...c,id:Date.now(),dia:base,venc:prox,pago:false,pagoEm:'',auto:true,gerou:false,conferir:!!c.ate&&prox.slice(0,7)>c.ate});
+   c.filho=Date.now();
+   d.contas.push({...c,filho:0,id:c.filho,dia:base,venc:prox,pago:false,pagoEm:'',auto:true,gerou:false,conferir:!!c.ate&&prox.slice(0,7)>c.ate});
    c.gerou=true;
   }
+  if(!c.pago&&c.filho){d.contas=d.contas.filter(x=>x.id!=c.filho||x.pago);c.filho=0;c.gerou=false}
  }
  if(a=='del'){if(!confirm('Apagar '+c.nome+'?'))return;d.contas=d.contas.filter(x=>x!=c)}
  if(a=='ed'){
@@ -306,12 +308,18 @@ const ciclo=v=>{const [y,m,dia]=v.split('-').map(Number);return iso(new Date(y,m
 const fim=k=>{const [y,m]=k.split('-').map(Number);return iso(new Date(y,m,DIA-1))};
 const curta=v=>br(v).slice(0,5);
 
+// o mês seguinte de uma conta fixa só aparece depois de pagar a anterior (ou quando o mês chegar)
+const escondida=c=>!c.pago&&!c.nocartao&&(c.rep||c.deb)&&c.venc.slice(0,7)>iso(new Date()).slice(0,7)&&d.contas.some(o=>o!==c&&!o.pago&&!o.nocartao&&o.nome==c.nome&&o.tipo==c.tipo&&o.venc<c.venc);
+const grupo=c=>c.nocartao?'Assinaturas no cartão':new Date(c.venc+'T00:00').toLocaleDateString('pt-BR',{month:'long',year:'numeric'}).replace(/^./,x=>x.toUpperCase());
+const titulo=(c,ant,l)=>ant&&grupo(ant)==grupo(c)?'':`<div class="top" style="margin:16px 0 8px"><span>${grupo(c)}</span><span>${R(l.filter(o=>grupo(o)==grupo(c)).reduce((t,o)=>t+o.valor,0))}</span></div>`;
+
 function draw(){
  const hoje=iso(new Date()),atual=ciclo(hoje);
  const soma=l=>l.reduce((s,c)=>s+c.valor,0);
  // atrasada de um salário antigo passa para o salário atual
  const de=c=>{const k=ciclo(c.venc);return !c.pago&&k<atual?atual:k};
- const somam=d.contas.filter(c=>!c.nocartao);
+ const vis=d.contas.filter(c=>!escondida(c));
+ const somam=vis.filter(c=>!c.nocartao);
  const abertos=somam.filter(c=>!c.pago).map(de).sort();
  const alvo=abertos[0]||atual;
  const doCiclo=k=>somam.filter(c=>de(c)==k);
@@ -324,7 +332,7 @@ function draw(){
  $('saldo').textContent=R(sobra);$('saldo').className=sobra<0?'ru':'ok';
  $('tot').textContent=`Em aberto: ${R(soma(ab))} | Pago: ${R(soma(pagas))} | Cartão: ${R(soma(ab.filter(c=>c.tipo=='Cartão de crédito')))}`;
 
- $('avisos').innerHTML=d.contas.filter(c=>!c.pago&&!c.nocartao&&dias(c.venc)<=5).map(c=>`<div class="box ${dias(c.venc)<0?'ru':'al'}">${quando(dias(c.venc))}: ${esc(c.nome)}, ${R(c.valor)}${c.deb?' (débito automático: confira o saldo e o extrato)':''}</div>`).join('');
+ $('avisos').innerHTML=d.contas.filter(c=>!c.pago&&!c.nocartao&&!escondida(c)&&dias(c.venc)<=5).map(c=>`<div class="box ${dias(c.venc)<0?'ru':'al'}">${quando(dias(c.venc))}: ${esc(c.nome)}, ${R(c.valor)}${c.deb?' (débito automático: confira o saldo e o extrato)':''}</div>`).join('');
 
  let plano='';
  if(sobra<0){
@@ -340,11 +348,11 @@ function draw(){
  const cartao=c=>`<div class="box"><div class="top"><span>${icone[c.tipo]||'📌'} ${esc(c.nome)}</span><span>${R(c.valor)}</span></div>
  <div class="mu">Todo dia ${+c.venc.slice(8)}, na fatura do cartão</div>
  <div class="row"><button class="sec" data-a="ed" data-id="${c.id}" aria-label="Editar">✏️</button><button class="sec" data-a="del" data-id="${c.id}" aria-label="Apagar">🗑️</button></div></div>`;
- $('lista').innerHTML=[...d.contas].sort((a,b)=>a.pago-b.pago||a.venc.localeCompare(b.venc)).map(c=>c.nocartao?cartao(c):`<div class="box"><div class="top"><span>${icone[c.tipo]||'📌'} ${esc(c.nome)}</span><span>${R(c.valor)}</span></div>
+ $('lista').innerHTML=vis.sort((a,b)=>!!a.nocartao-!!b.nocartao||a.venc.slice(0,7).localeCompare(b.venc.slice(0,7))||a.pago-b.pago||a.venc.localeCompare(b.venc)).map((c,i,l)=>titulo(c,l[i-1],l)+(c.nocartao?cartao(c):`<div class="box"><div class="top"><span>${icone[c.tipo]||'📌'} ${esc(c.nome)}</span><span>${R(c.valor)}</span></div>
  <div class="mu">${br(c.venc)}, ${esc(c.tipo)}${c.deb?', débito automático':''}</div>
  <div class="${c.pago?'ok':dias(c.venc)<0?'ru':'al'}">${c.pago?(c.deb?'Conferido, tudo ok':'Paga'):quando(dias(c.venc))}</div>
  ${c.conferir&&!c.pago?'<div class="al">⚠️ Valor venceu a validade: confira o boleto novo e toque no lápis.</div>':''}
- <div class="row"><button data-a="pg" data-id="${c.id}">${c.pago?'Desfazer':c.deb?'Conferir débito':'Paguei'}</button><button class="sec" data-a="ag" data-id="${c.id}">Agenda</button><button class="sec" data-a="ed" data-id="${c.id}" aria-label="Editar">✏️</button><button class="sec" data-a="del" data-id="${c.id}" aria-label="Apagar">🗑️</button></div></div>`).join('')||'<div class="box mu">Nenhuma conta ainda. Lance a primeira acima.</div>';
+ <div class="row"><button data-a="pg" data-id="${c.id}">${c.pago?'Desfazer':c.deb?'Conferir débito':'Paguei'}</button><button class="sec" data-a="ag" data-id="${c.id}">Agenda</button><button class="sec" data-a="ed" data-id="${c.id}" aria-label="Editar">✏️</button><button class="sec" data-a="del" data-id="${c.id}" aria-label="Apagar">🗑️</button></div></div>`)).join('')||'<div class="box mu">Nenhuma conta ainda. Lance a primeira acima.</div>';
 }
 $('lista').onclick=e=>{const b=e.target.closest('button');if(b)agir(b.dataset.a,b.dataset.id)};
 $('sal').value=d.sal?d.sal.toFixed(2).replace('.',','):'';
@@ -382,7 +390,7 @@ document.addEventListener('visibilitychange',()=>{
 rotulo();
 $('email').value=ler('email');
 
-const VERSAO='1.5';
+const VERSAO='1.6';
 $('atualizar').onclick=async()=>{
  $('statu').textContent='Procurando versão nova...';
  try{
